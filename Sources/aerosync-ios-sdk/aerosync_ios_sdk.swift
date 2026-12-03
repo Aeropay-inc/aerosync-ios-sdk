@@ -80,7 +80,7 @@ public struct AerosyncSDK: UIViewRepresentable{
         var queryItems: [URLQueryItem] = [
             URLQueryItem(name: "token", value: token),
             URLQueryItem(name: "deeplink", value: deeplink),
-            URLQueryItem(name: "version", value: "2.0.0")
+            URLQueryItem(name: "version", value: "2.2.0")
         ]
 
         if let configId = configurationId {

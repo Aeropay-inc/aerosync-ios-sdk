@@ -1,3 +1,14 @@
+## [2.4.0]
+### Added
+- `matchIndicator` on the typed success models: `AerosyncMatchIndicator?` (`.match`, `.review`, `.notApplicable`, or `.unknown(String)` for values this version doesn't know). It is present when name matching is enabled for your merchant account, and `nil` otherwise. Payloads without the field parse as before.
+  - Single account: `AerosyncSingleAccountSuccessPayload.matchIndicator`, also available as `AerosyncSuccessPayload.matchIndicator`.
+  - Multi-account: `AerosyncLinkedAccount.matchIndicator`, one result per linked account. There is no top-level value, so `AerosyncSuccessPayload.matchIndicator` is `nil` for `.multiAccount`.
+- `AerosyncWidgetError.parse(from:)`, an opt-in helper that turns the `onError` body into `type`, `code`, `message` and `raw`, plus `isNameMismatch`. `onError` keeps its `(Any) -> Void` signature.
+- Documented the `NAME_MISMATCH` / `AC-166` error: the bank account owner isn't the user, so that account isn't linked. With multi-account linking, each account that fails gets its own `onError` and the others are still linked, so one session can send `onError` for some accounts and `onSuccess` for the others. See "Error Response" in the README.
+
+### Changed
+- The SDK now asks the widget for the name match result, so `matchIndicator` reaches `onSuccess`. Earlier SDK versions never receive it, even in the raw JSON.
+
 ## [2.3.0]
 ### Fixed
 - Fixed a build failure under Xcode 27 (`'self' used before all stored properties are initialized`). No API or behavior change, no code changes needed on your side.
