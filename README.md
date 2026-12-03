@@ -328,7 +328,7 @@ If your AeroSync configuration has **multi-account linking** enabled, the same e
 
 ### Name match result (`matchIndicator`)
 
-When name matching is enabled for your merchant account, AeroSync checks that the bank account owner is the user, and the success payload carries an optional `matchIndicator`. It sits next to `connectionId` for a single account, and next to `accounts` (one value for the whole link, never per account) for multi-account:
+When name matching is enabled for your merchant account, AeroSync checks that the bank account owner is the user, and the success payload carries an optional `matchIndicator`. For a single account it sits next to `connectionId`:
 
 ```json
 {
@@ -348,8 +348,24 @@ When name matching is enabled for your merchant account, AeroSync checks that th
 | `REVIEW` | Partial match (for example a nickname, or only the first or last name). The account was linked; you may want to review it. |
 | `NOT_APPLICABLE` | The names couldn't be compared (for example a business account, or the bank returned no owner name). The account was linked. |
 
+**Multi-account:** each account is checked on its own, so `matchIndicator` is on **each item of `accounts`**. There is no top-level value. Only linked accounts are listed:
+
+```json
+{
+  "type": "pageSuccess",
+  "payload": {
+    "accounts": [
+      { "connectionId": "33e1121dde934c5cb5b964b325e28728", "accountType": "CHECKING", "accountNumberDisplay": "1234", "matchIndicator": "MATCH" },
+      { "connectionId": "84f2232eef045d6dc6a075436f39839", "accountType": "SAVINGS", "accountNumberDisplay": "5678", "matchIndicator": "REVIEW" }
+    ],
+    "clientName": "Aeropay",
+    "aeroPassUserUuid": "b120bcb5-2f39-48d3-a654-1c437c1ec175"
+  }
+}
+```
+
 - The field is **absent** when the check didn't run: name matching is off for your merchant account, the user reconnected an existing connection, or a returning AeroPass user picked a saved bank.
-- A mismatch is never a success: the account isn't linked, `onSuccess` isn't called, and `onError` receives `NAME_MISMATCH` (see [Error Response](#error-response)).
+- A mismatch is never a success: that account isn't linked and `onError` receives `NAME_MISMATCH` (see [Error Response](#error-response)). With a single account, `onSuccess` isn't called. With multi-account, the accounts that pass are still linked and listed in `onSuccess`, so the same session can call `onError` for some accounts and `onSuccess` for the others.
 - Treat unknown values as `REVIEW`. More values may be added later; the typed models decode them as `.unknown(String)` instead of failing.
 
 **Parsing with the typed models:**
@@ -361,12 +377,16 @@ onSuccess: { message in
     case .multiAccount(let payload):
         for account in payload.accounts {
             print("\(account.accountType): \(account.accountNumberDisplay)")
+            handle(account.matchIndicator)        // one result per account
         }
     case .singleAccount(let payload):
         print("Connected: \(payload.connectionId)")
+        handle(payload.matchIndicator)            // or result.matchIndicator
     }
+}
 
-    switch result.matchIndicator {
+func handle(_ matchIndicator: AerosyncMatchIndicator?) {
+    switch matchIndicator {
     case .match?: break                           // owner matches the user
     case .review?, .unknown?: break               // linked; consider a review
     case .notApplicable?: break                   // linked; names not compared
@@ -385,11 +405,12 @@ onSuccess: { data in
 
     if let accounts = payload["accounts"] as? [[String: Any]] {
         // Multi-account: each entry has connectionId, accountType, accountNumberDisplay
+        // and an optional matchIndicator ("MATCH", "REVIEW", "NOT_APPLICABLE" or nil)
     } else {
         let connectionId = payload["connectionId"] as? String
         // Use this to authenticate with the AeroSync API
+        let matchIndicator = payload["matchIndicator"] as? String // "MATCH", "REVIEW", "NOT_APPLICABLE" or nil
     }
-    let matchIndicator = payload["matchIndicator"] as? String // "MATCH", "REVIEW", "NOT_APPLICABLE" or nil
 }
 ```
 
@@ -427,8 +448,10 @@ onError: { body in
 
 Sent when name matching is enabled for your merchant account and the bank account owner isn't the user, for both bank login and manual (routing and account number) linking.
 
-- The account is **not linked**: no `connectionId` is returned and `onSuccess` isn't called.
-- The widget shows its own screen telling the user they can only link an account in their name, and lets them try again with another account. You don't need to show your own error UI; the widget stays open.
+- The account is **not linked**: no `connectionId` is returned for it.
+- **Single account:** `onSuccess` isn't called.
+- **Multi-account:** each account that fails the check gets its own `onError` (one per account). The error doesn't say which account failed. The accounts that pass are still linked, and `onSuccess` lists only those. So in one session you can receive `onError` for some accounts and then `onSuccess` for the others. The widget tells the user which accounts weren't linked before it finishes. If every selected account fails, nothing is linked and it works like a single account.
+- When nothing is linked, the widget shows its own screen telling the user they can only link an account in their name, and lets them try again with another account. You don't need to show your own error UI; the widget stays open.
 - The `Message` is the widget's on-screen copy and may change. Match on the type or code, not on the message.
 - The error never includes the bank account owner's name.
 

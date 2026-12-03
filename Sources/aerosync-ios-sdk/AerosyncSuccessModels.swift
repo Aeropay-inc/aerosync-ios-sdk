@@ -5,6 +5,15 @@ public struct AerosyncLinkedAccount: Decodable {
     public let connectionId: String
     public let accountType: String
     public let accountNumberDisplay: String
+    /// Name-check result for this account. `nil` when the check didn't run
+    /// (name matching is off for the merchant).
+    ///
+    /// In multi-account linking each account has its own result, and only
+    /// linked accounts are listed here. An account that fails the name check
+    /// is not linked: it is reported through `onError` (`NAME_MISMATCH` /
+    /// `AC-166`) instead, so `onError` and `onSuccess` can both fire in the
+    /// same session.
+    public let matchIndicator: AerosyncMatchIndicator?
 }
 
 /// Result of the bank-owner name check, sent in `onSuccess` when the
@@ -72,9 +81,6 @@ public struct AerosyncMultiAccountSuccessPayload: Decodable {
     public let accounts: [AerosyncLinkedAccount]
     public let clientName: String
     public let aeroPassUserUuid: String
-    /// Name-check result for the whole link (one value next to `accounts`,
-    /// never per account). `nil` when the check didn't run.
-    public let matchIndicator: AerosyncMatchIndicator?
 }
 
 /// Typed result for the JSON string delivered to ``AerosyncSDK``'s `onSuccess`
@@ -117,12 +123,14 @@ public enum AerosyncSuccessPayload {
         }
     }
 
-    /// Name-check result, from either payload shape. `nil` when the check
-    /// didn't run.
+    /// Name-check result of a single-account link. `nil` when the check
+    /// didn't run, and always `nil` for ``multiAccount(_:)``: in
+    /// multi-account linking the result is on each account, so read
+    /// ``AerosyncLinkedAccount/matchIndicator`` instead.
     public var matchIndicator: AerosyncMatchIndicator? {
         switch self {
         case .singleAccount(let payload): return payload.matchIndicator
-        case .multiAccount(let payload): return payload.matchIndicator
+        case .multiAccount: return nil
         }
     }
 

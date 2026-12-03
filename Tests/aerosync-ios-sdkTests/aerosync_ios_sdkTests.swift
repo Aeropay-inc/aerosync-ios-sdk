@@ -39,20 +39,67 @@ final class AerosyncSuccessPayloadTests: XCTestCase {
     }
 
     func testMultiAccountWithoutMatchIndicatorStillParses() {
-        guard case .multiAccount(let payload) = AerosyncSuccessPayload.parse(from: json(multi)) else {
+        let result = AerosyncSuccessPayload.parse(from: json(multi))
+        guard case .multiAccount(let payload) = result else {
             return XCTFail("expected multiAccount")
         }
         XCTAssertEqual(payload.accounts.count, 2)
-        XCTAssertNil(payload.matchIndicator)
+        XCTAssertEqual(payload.accounts.map(\.connectionId), ["conn-1", "conn-2"])
+        XCTAssertTrue(payload.accounts.allSatisfy { $0.matchIndicator == nil })
+        XCTAssertNil(result?.matchIndicator)
     }
 
-    func testMultiAccountWithTopLevelMatchIndicator() {
+    func testMultiAccountPerAccountMatchIndicator() {
+        let message = #"""
+        {"type":"pageSuccess","payload":{"accounts":[
+          {"connectionId":"c-1","accountType":"CHECKING","accountNumberDisplay":"1001","matchIndicator":"MATCH"},
+          {"connectionId":"c-2","accountType":"SAVINGS","accountNumberDisplay":"1002","matchIndicator":"REVIEW"},
+          {"connectionId":"c-3","accountType":"CHECKING","accountNumberDisplay":"1003","matchIndicator":"NOT_APPLICABLE"},
+          {"connectionId":"c-4","accountType":"CHECKING","accountNumberDisplay":"1004","matchIndicator":"SOMETHING_NEW"},
+          {"connectionId":"c-5","accountType":"SAVINGS","accountNumberDisplay":"1005"}
+        ],"clientName":"Aeropay","aeroPassUserUuid":"uuid-1"}}
+        """#
+        let result = AerosyncSuccessPayload.parse(from: message)
+        guard case .multiAccount(let payload) = result else {
+            return XCTFail("expected multiAccount")
+        }
+        XCTAssertEqual(payload.accounts.map(\.matchIndicator),
+                       [.match, .review, .notApplicable, .unknown("SOMETHING_NEW"), nil])
+        XCTAssertEqual(payload.accounts[3].matchIndicator?.rawValue, "SOMETHING_NEW")
+        // No whole-link value in multi-account: the accessor is nil.
+        XCTAssertNil(result?.matchIndicator)
+    }
+
+    func testMultiAccountTargetPayloadHasNoTopLevelMatchIndicator() {
+        let message = #"{"type":"pageSuccess","payload":{"accounts":[{"connectionId":"conn-1","accountType":"CHECKING","accountNumberDisplay":"1006","matchIndicator":"REVIEW"}],"clientName":"Aeropay","aeroPassUserUuid":"uuid-1"}}"#
+        let result = AerosyncSuccessPayload.parse(from: message)
+        guard case .multiAccount(let payload) = result else {
+            return XCTFail("expected multiAccount")
+        }
+        XCTAssertEqual(payload.accounts.count, 1)
+        XCTAssertEqual(payload.accounts[0].accountType, "CHECKING")
+        XCTAssertEqual(payload.accounts[0].accountNumberDisplay, "1006")
+        XCTAssertEqual(payload.accounts[0].matchIndicator, .review)
+        XCTAssertEqual(result?.clientName, "Aeropay")
+        XCTAssertNil(result?.matchIndicator)
+    }
+
+    func testMultiAccountIgnoresStrayTopLevelMatchIndicator() {
         let result = AerosyncSuccessPayload.parse(from: json(multi, extra: ",\"matchIndicator\":\"REVIEW\""))
         guard case .multiAccount(let payload) = result else {
             return XCTFail("expected multiAccount")
         }
-        XCTAssertEqual(payload.matchIndicator, .review)
-        XCTAssertEqual(result?.matchIndicator, .review)
+        XCTAssertTrue(payload.accounts.allSatisfy { $0.matchIndicator == nil })
+        XCTAssertNil(result?.matchIndicator)
+    }
+
+    func testPerAccountNullAndNonStringMatchIndicatorDoNotBreakParsing() {
+        let message = #"{"accounts":[{"connectionId":"c-1","accountType":"CHECKING","accountNumberDisplay":"1001","matchIndicator":null},{"connectionId":"c-2","accountType":"SAVINGS","accountNumberDisplay":"1002","matchIndicator":42}],"clientName":"Aeropay","aeroPassUserUuid":"uuid-1"}"#
+        guard case .multiAccount(let payload) = AerosyncSuccessPayload.parse(from: message) else {
+            return XCTFail("expected multiAccount")
+        }
+        XCTAssertNil(payload.accounts[0].matchIndicator)
+        XCTAssertEqual(payload.accounts[1].matchIndicator, .unknown(""))
     }
 
     func testUnknownMatchIndicatorDoesNotBreakParsing() {
@@ -62,9 +109,9 @@ final class AerosyncSuccessPayloadTests: XCTestCase {
     }
 
     func testNonStringMatchIndicatorDoesNotBreakParsing() {
-        let result = AerosyncSuccessPayload.parse(from: json(multi, extra: ",\"matchIndicator\":42"))
-        guard case .multiAccount = result else {
-            return XCTFail("expected multiAccount")
+        let result = AerosyncSuccessPayload.parse(from: json(single, extra: ",\"matchIndicator\":42"))
+        guard case .singleAccount = result else {
+            return XCTFail("expected singleAccount")
         }
         XCTAssertEqual(result?.matchIndicator, .unknown(""))
     }
